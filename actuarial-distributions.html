@@ -1,0 +1,1127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Actuarial Distribution Explorer</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg-primary: #ffffff;
+      --bg-secondary: #f5f4f0;
+      --bg-tertiary: #eeece6;
+      --text-primary: #1a1a18;
+      --text-secondary: #6b6a63;
+      --border-light: rgba(0,0,0,0.1);
+      --border-medium: rgba(0,0,0,0.18);
+      --border-strong: rgba(0,0,0,0.3);
+      --radius-md: 8px;
+      --radius-lg: 12px;
+      --radius-xl: 16px;
+      --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+      --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-primary: #1c1b18;
+        --bg-secondary: #242320;
+        --bg-tertiary: #2c2b28;
+        --text-primary: #e8e6df;
+        --text-secondary: #9c9a92;
+        --border-light: rgba(255,255,255,0.08);
+        --border-medium: rgba(255,255,255,0.14);
+        --border-strong: rgba(255,255,255,0.25);
+      }
+    }
+
+    html, body {
+      font-family: var(--font-sans);
+      background: var(--bg-tertiary);
+      color: var(--text-primary);
+      min-height: 100vh;
+      font-size: 15px;
+      line-height: 1.6;
+    }
+
+    /* Layout */
+    .app-shell {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 2rem 1.5rem;
+    }
+
+    .app-header {
+      margin-bottom: 2rem;
+    }
+
+    .app-header h1 {
+      font-size: 26px;
+      font-weight: 500;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    .app-header p {
+      font-size: 14px;
+      color: var(--text-secondary);
+      margin-top: 4px;
+    }
+
+    .app-card {
+      background: var(--bg-primary);
+      border: 0.5px solid var(--border-light);
+      border-radius: var(--radius-xl);
+      overflow: hidden;
+    }
+
+    /* Tabs */
+    .tabs {
+      display: flex;
+      gap: 2px;
+      padding: 1rem 1.25rem 0;
+      border-bottom: 0.5px solid var(--border-light);
+      background: var(--bg-primary);
+    }
+
+    .tab {
+      font-size: 13px;
+      font-family: var(--font-sans);
+      padding: 7px 16px;
+      border-radius: 8px 8px 0 0;
+      cursor: pointer;
+      color: var(--text-secondary);
+      background: none;
+      border: none;
+      border-bottom: 2px solid transparent;
+      transition: all 0.15s ease;
+      font-weight: 400;
+    }
+
+    .tab.active {
+      color: var(--text-primary);
+      border-bottom: 2px solid var(--text-primary);
+      font-weight: 500;
+    }
+
+    .tab:hover:not(.active) {
+      background: var(--bg-secondary);
+      color: var(--text-primary);
+    }
+
+    /* Panels */
+    .panel { display: none; padding: 1.5rem 1.25rem; }
+    .panel.active { display: block; }
+
+    /* ── LIBRARY PANEL ── */
+    .search-bar {
+      width: 100%;
+      padding: 9px 14px;
+      border: 0.5px solid var(--border-medium);
+      border-radius: var(--radius-md);
+      font-size: 13px;
+      font-family: var(--font-sans);
+      background: var(--bg-secondary);
+      color: var(--text-primary);
+      margin-bottom: 14px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    .search-bar:focus { border-color: var(--border-strong); }
+    .search-bar::placeholder { color: var(--text-secondary); }
+
+    .filters {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+
+    .filter-btn {
+      font-size: 11px;
+      font-family: var(--font-sans);
+      padding: 4px 12px;
+      border-radius: 20px;
+      border: 0.5px solid var(--border-medium);
+      background: var(--bg-primary);
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .filter-btn.active {
+      background: var(--text-primary);
+      color: var(--bg-primary);
+      border-color: var(--text-primary);
+    }
+
+    .filter-btn:hover:not(.active) {
+      background: var(--bg-secondary);
+      color: var(--text-primary);
+    }
+
+    .dist-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+      gap: 10px;
+    }
+
+    .dist-card {
+      background: var(--bg-secondary);
+      border: 0.5px solid var(--border-light);
+      border-radius: var(--radius-lg);
+      padding: 13px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .dist-card:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-primary);
+      transform: translateY(-1px);
+    }
+
+    .dist-card.selected {
+      border-color: var(--text-primary);
+      border-width: 1px;
+      background: var(--bg-primary);
+    }
+
+    .dist-card .name { font-size: 13px; font-weight: 500; }
+    .dist-card .family { font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
+
+    .dist-card .tags {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+      margin-top: 9px;
+    }
+
+    .tag {
+      font-size: 10px;
+      font-weight: 500;
+      padding: 2px 7px;
+      border-radius: 10px;
+    }
+
+    .tag.freq  { background: #E6F1FB; color: #0C447C; }
+    .tag.sev   { background: #E1F5EE; color: #085041; }
+    .tag.surv  { background: #FAEEDA; color: #633806; }
+    .tag.agg   { background: #EEEDFE; color: #3C3489; }
+
+    @media (prefers-color-scheme: dark) {
+      .tag.freq  { background: #0C447C; color: #B5D4F4; }
+      .tag.sev   { background: #085041; color: #9FE1CB; }
+      .tag.surv  { background: #633806; color: #FAC775; }
+      .tag.agg   { background: #3C3489; color: #CECBF6; }
+    }
+
+    /* ── DETAIL PANEL ── */
+    .detail-layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+    }
+
+    @media (max-width: 640px) {
+      .detail-layout { grid-template-columns: 1fr; }
+    }
+
+    .detail-name {
+      font-size: 20px;
+      font-weight: 500;
+      margin-bottom: 6px;
+      letter-spacing: -0.01em;
+    }
+
+    .detail-family-badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 500;
+      padding: 3px 10px;
+      border-radius: 20px;
+      margin-bottom: 12px;
+    }
+
+    .detail-desc {
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin-bottom: 16px;
+      line-height: 1.6;
+    }
+
+    .props {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      margin-bottom: 18px;
+      padding: 14px;
+      background: var(--bg-secondary);
+      border-radius: var(--radius-md);
+      border: 0.5px solid var(--border-light);
+    }
+
+    .prop-row {
+      display: flex;
+      gap: 10px;
+      font-size: 12px;
+      align-items: baseline;
+    }
+
+    .prop-label {
+      color: var(--text-secondary);
+      min-width: 68px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-weight: 500;
+    }
+
+    .prop-val {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-primary);
+    }
+
+    .sliders {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+    }
+
+    .slider-label {
+      min-width: 90px;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+
+    .slider-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--text-primary);
+    }
+
+    .slider-val {
+      min-width: 40px;
+      text-align: right;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-primary);
+    }
+
+    .chart-wrap { position: relative; height: 230px; }
+
+    .chart-label {
+      font-size: 11px;
+      color: var(--text-secondary);
+      text-align: center;
+      margin-top: 6px;
+    }
+
+    .related-section { margin-top: 4px; }
+
+    .related-title {
+      font-size: 10px;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .related-chips {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .related-chip {
+      font-size: 12px;
+      font-family: var(--font-sans);
+      padding: 5px 12px;
+      border-radius: 20px;
+      border: 0.5px solid var(--border-medium);
+      cursor: pointer;
+      color: var(--text-secondary);
+      background: none;
+      transition: all 0.15s ease;
+    }
+
+    .related-chip:hover {
+      background: var(--bg-secondary);
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+    }
+
+    .detail-empty {
+      color: var(--text-secondary);
+      font-size: 13px;
+      padding: 2rem 0;
+      text-align: center;
+    }
+
+    /* ── GRAPH PANEL ── */
+    #graph-canvas {
+      width: 100%;
+      display: block;
+      border: 0.5px solid var(--border-light);
+      border-radius: var(--radius-lg);
+      cursor: grab;
+    }
+
+    #graph-canvas:active { cursor: grabbing; }
+
+    .graph-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .graph-info {
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .graph-legend {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .legend-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 5px;
+      vertical-align: middle;
+    }
+
+    /* Scrollbar styling */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border-medium); border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<div class="app-shell">
+
+  <div class="app-header">
+    <h1>Actuarial distribution explorer</h1>
+    <p>Browse distributions used in actuarial exams, explore their properties, and see how they connect</p>
+  </div>
+
+  <div class="app-card">
+
+    <div class="tabs">
+      <button class="tab active" onclick="switchTab('library')">Distribution library</button>
+      <button class="tab" onclick="switchTab('detail')">Detail &amp; plotter</button>
+      <button class="tab" onclick="switchTab('graph')">Relationship graph</button>
+    </div>
+
+    <!-- LIBRARY PANEL -->
+    <div class="panel active" id="panel-library">
+      <input class="search-bar" type="text" placeholder="Search distributions..." oninput="filterDists(this.value)" id="search-input">
+      <div class="filters">
+        <button class="filter-btn active" onclick="setFilter('all', this)">All</button>
+        <button class="filter-btn" onclick="setFilter('freq', this)">Frequency</button>
+        <button class="filter-btn" onclick="setFilter('sev', this)">Severity / Loss</button>
+        <button class="filter-btn" onclick="setFilter('surv', this)">Survival</button>
+        <button class="filter-btn" onclick="setFilter('agg', this)">Aggregate</button>
+      </div>
+      <div class="dist-grid" id="dist-grid"></div>
+    </div>
+
+    <!-- DETAIL PANEL -->
+    <div class="panel" id="panel-detail">
+      <div id="detail-content">
+        <p class="detail-empty">Select a distribution from the library to explore it.</p>
+      </div>
+    </div>
+
+    <!-- GRAPH PANEL -->
+    <div class="panel" id="panel-graph">
+      <canvas id="graph-canvas"></canvas>
+      <div class="graph-meta">
+        <span class="graph-info">Drag nodes to rearrange &middot; Click a node to open its detail page</span>
+        <div class="graph-legend">
+          <span><span class="legend-dot" style="background:#378ADD"></span>Frequency</span>
+          <span><span class="legend-dot" style="background:#1D9E75"></span>Severity</span>
+          <span><span class="legend-dot" style="background:#BA7517"></span>Survival</span>
+          <span><span class="legend-dot" style="background:#7F77DD"></span>Aggregate</span>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /.app-card -->
+</div><!-- /.app-shell -->
+
+<script>
+/* ─────────────────────────────────────────────
+   DATA
+───────────────────────────────────────────── */
+const DISTS = [
+  {
+    id: 'poisson', name: 'Poisson', family: 'freq', exam: 'CT3 / CS1',
+    desc: 'Models the count of independent events occurring in a fixed interval. The canonical frequency distribution in non-life insurance for claim counts.',
+    params: [{ name: 'λ', label: 'λ (rate)', min: 0.5, max: 12, step: 0.5, def: 3 }],
+    mean: 'λ', variance: 'λ', mgf: 'exp(λ(eᵗ − 1))',
+    related: [
+      { id: 'neg-binom', rel: 'Compound Poisson → Negative Binomial' },
+      { id: 'normal',    rel: 'Approx. by Normal for large λ (CLT)' },
+      { id: 'exponential', rel: 'Interarrival times are Exponential' },
+    ],
+    pdf: (x, p) => {
+      const lam = p[0];
+      if (!Number.isInteger(x) || x < 0) return 0;
+      let lf = 0; for (let i = 1; i <= x; i++) lf += Math.log(i);
+      return Math.exp(-lam + x * Math.log(lam) - lf);
+    },
+    discrete: true, xmax: 20,
+  },
+  {
+    id: 'binomial', name: 'Binomial', family: 'freq', exam: 'CT3 / CS1',
+    desc: 'Number of successes in n independent Bernoulli trials. Used in group life and health models when there is a fixed exposure.',
+    params: [
+      { name: 'n', label: 'n (trials)', min: 5, max: 40, step: 1, def: 10 },
+      { name: 'p', label: 'p (prob)', min: 0.05, max: 0.95, step: 0.05, def: 0.3 },
+    ],
+    mean: 'np', variance: 'np(1 − p)', mgf: '(1 − p + peᵗ)ⁿ',
+    related: [
+      { id: 'poisson', rel: 'Limit as n → ∞, p → 0 with np = λ' },
+      { id: 'normal',  rel: 'Approx. by Normal for large n (CLT)' },
+    ],
+    pdf: (x, p) => {
+      const n = Math.round(p[0]), pr = p[1];
+      if (!Number.isInteger(x) || x < 0 || x > n) return 0;
+      let lc = 0; for (let i = 0; i < x; i++) lc += Math.log(n - i) - Math.log(i + 1);
+      return Math.exp(lc + x * Math.log(pr) + (n - x) * Math.log(1 - pr));
+    },
+    discrete: true, xmax: 40,
+  },
+  {
+    id: 'neg-binom', name: 'Negative Binomial', family: 'freq', exam: 'CT3 / CS1',
+    desc: 'Number of failures before the r-th success. Arises as a Poisson-Gamma mixture — ideal for overdispersed claim counts where variance exceeds mean.',
+    params: [
+      { name: 'r', label: 'r (successes)', min: 0.5, max: 10, step: 0.5, def: 3 },
+      { name: 'p', label: 'p (prob)',      min: 0.1,  max: 0.9, step: 0.05, def: 0.5 },
+    ],
+    mean: 'r(1 − p) / p', variance: 'r(1 − p) / p²', mgf: '(p / (1 − (1 − p)eᵗ))ʳ',
+    related: [
+      { id: 'poisson',   rel: 'Poisson is limit as r → ∞' },
+      { id: 'geometric', rel: 'Special case r = 1' },
+      { id: 'gamma',     rel: 'Poisson(λ) with λ ~ Gamma gives NB' },
+    ],
+    pdf: (x, p) => {
+      const r = p[0], pr = p[1];
+      if (!Number.isInteger(x) || x < 0) return 0;
+      let lc = 0; for (let i = 0; i < x; i++) lc += Math.log(r + i) - Math.log(i + 1);
+      return Math.exp(lc + r * Math.log(pr) + x * Math.log(1 - pr));
+    },
+    discrete: true, xmax: 25,
+  },
+  {
+    id: 'geometric', name: 'Geometric', family: 'freq', exam: 'CT3 / CS1',
+    desc: 'Number of failures before the first success. The only memoryless discrete distribution — the discrete counterpart of the Exponential.',
+    params: [{ name: 'p', label: 'p (prob)', min: 0.05, max: 0.9, step: 0.05, def: 0.3 }],
+    mean: '(1 − p) / p', variance: '(1 − p) / p²', mgf: 'peᵗ / (1 − (1 − p)eᵗ)',
+    related: [
+      { id: 'neg-binom',   rel: 'Special case of Negative Binomial (r = 1)' },
+      { id: 'exponential', rel: 'Discrete analogue of Exponential' },
+    ],
+    pdf: (x, p) => {
+      const pr = p[0];
+      if (!Number.isInteger(x) || x < 0) return 0;
+      return Math.pow(1 - pr, x) * pr;
+    },
+    discrete: true, xmax: 20,
+  },
+  {
+    id: 'exponential', name: 'Exponential', family: 'sev', exam: 'CT3 / CS1 / CM1',
+    desc: 'The unique memoryless continuous distribution. Used for claim sizes, inter-arrival times, and as the simplest lifetime model. Special case of the Gamma (α = 1).',
+    params: [{ name: 'λ', label: 'λ (rate)', min: 0.1, max: 4, step: 0.1, def: 1 }],
+    mean: '1 / λ', variance: '1 / λ²', mgf: 'λ / (λ − t) for t < λ',
+    related: [
+      { id: 'gamma',     rel: 'Special case of Gamma (α = 1)' },
+      { id: 'weibull',   rel: 'Special case of Weibull (k = 1)' },
+      { id: 'pareto',    rel: 'Gamma mixture of Exponentials = Pareto' },
+      { id: 'geometric', rel: 'Continuous analogue of Geometric' },
+      { id: 'poisson',   rel: 'Interarrival times of Poisson process' },
+    ],
+    pdf: (x, p) => { const lam = p[0]; return x < 0 ? 0 : lam * Math.exp(-lam * x); },
+    discrete: false, xmax: 10,
+  },
+  {
+    id: 'gamma', name: 'Gamma', family: 'sev', exam: 'CT3 / CS1',
+    desc: 'Sum of α independent Exponential r.v.s. Used for aggregate claims, as a mixing distribution, and as a conjugate prior in Bayesian credibility theory.',
+    params: [
+      { name: 'α', label: 'α (shape)', min: 0.5, max: 10, step: 0.5, def: 2 },
+      { name: 'β', label: 'β (rate)',  min: 0.2, max: 4,  step: 0.1, def: 1 },
+    ],
+    mean: 'α / β', variance: 'α / β²', mgf: '(β / (β − t))^α for t < β',
+    related: [
+      { id: 'exponential', rel: 'Exponential is Gamma (α = 1)' },
+      { id: 'chi-sq',      rel: 'Chi-squared is Gamma(k/2, 1/2)' },
+      { id: 'neg-binom',   rel: 'Poisson-Gamma mixture = Negative Binomial' },
+      { id: 'pareto',      rel: 'Acts as mixing distribution for Pareto' },
+    ],
+    pdf: (x, p) => {
+      const a = p[0], b = p[1];
+      if (x <= 0) return 0;
+      // log-gamma via Lanczos approximation (accurate for a > 0.5)
+      function lgamma(z) {
+        const g = 7;
+        const c = [0.99999999999980993,676.5203681218851,-1259.1392167224028,
+          771.32342877765313,-176.61502916214059,12.507343278686905,
+          -0.13857109526572012,9.9843695780195716e-6,1.5056327351493116e-7];
+        if (z < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * z)) - lgamma(1 - z);
+        z -= 1;
+        let x = c[0];
+        for (let i = 1; i < g + 2; i++) x += c[i] / (z + i);
+        const t = z + g + 0.5;
+        return 0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t + Math.log(x);
+      }
+      return Math.exp((a - 1) * Math.log(x) - b * x + a * Math.log(b) - lgamma(a));
+    },
+    discrete: false, xmax: 20,
+  },
+  {
+    id: 'lognormal', name: 'Lognormal', family: 'sev', exam: 'CT3 / CS1 / CM1',
+    desc: 'If log(X) ~ N(μ, σ²) then X is Lognormal. The standard model for claim severities — right-skewed, positive support, and multiplicative in nature.',
+    params: [
+      { name: 'μ', label: 'μ (log-mean)', min: -1, max: 3,   step: 0.1, def: 1   },
+      { name: 'σ', label: 'σ (log-sd)',   min: 0.1, max: 2,  step: 0.1, def: 0.5 },
+    ],
+    mean: 'exp(μ + σ²/2)', variance: '(exp(σ²) − 1) · exp(2μ + σ²)', mgf: 'No closed form',
+    related: [
+      { id: 'normal', rel: 'log(X) is Normal' },
+      { id: 'gamma',  rel: 'Both used as severity models' },
+      { id: 'pareto', rel: 'Both have heavy tails' },
+    ],
+    pdf: (x, p) => {
+      const mu = p[0], sig = p[1];
+      if (x <= 0) return 0;
+      const z = (Math.log(x) - mu) / sig;
+      return Math.exp(-z * z / 2) / (x * sig * Math.sqrt(2 * Math.PI));
+    },
+    discrete: false, xmax: 50,
+  },
+  {
+    id: 'weibull', name: 'Weibull', family: 'sev', exam: 'CS2 / CM1',
+    desc: 'Flexible failure-time distribution generalising the Exponential. The hazard function can be increasing (k > 1), decreasing (k < 1), or constant (k = 1).',
+    params: [
+      { name: 'k', label: 'k (shape)', min: 0.5, max: 5,  step: 0.25, def: 1.5 },
+      { name: 'λ', label: 'λ (scale)', min: 0.5, max: 5,  step: 0.25, def: 2   },
+    ],
+    mean: 'λ · Γ(1 + 1/k)', variance: 'λ² · [Γ(1+2/k) − (Γ(1+1/k))²]', mgf: 'Series form only',
+    related: [
+      { id: 'exponential', rel: 'Exponential is Weibull (k = 1)' },
+      { id: 'gompertz',    rel: 'Both used in survival modelling' },
+    ],
+    pdf: (x, p) => {
+      const k = p[0], lam = p[1];
+      if (x <= 0) return 0;
+      return (k / lam) * Math.pow(x / lam, k - 1) * Math.exp(-Math.pow(x / lam, k));
+    },
+    discrete: false, xmax: 12,
+  },
+  {
+    id: 'pareto', name: 'Pareto', family: 'sev', exam: 'CS1 / CM2',
+    desc: 'A heavy-tailed distribution for modelling large claim sizes. Arises naturally as a Gamma mixture of Exponentials — a key result in credibility theory.',
+    params: [
+      { name: 'α', label: 'α (shape)', min: 1.2, max: 8, step: 0.2, def: 3 },
+      { name: 'θ', label: 'θ (scale)', min: 0.5, max: 6, step: 0.5, def: 2 },
+    ],
+    mean: 'θ / (α − 1)  for α > 1', variance: 'θ²α / ((α−1)²(α−2))  for α > 2', mgf: 'Does not exist',
+    related: [
+      { id: 'exponential', rel: 'Gamma mixture of Exponentials = Pareto' },
+      { id: 'gamma',       rel: 'Gamma acts as mixing distribution' },
+      { id: 'lognormal',   rel: 'Both heavy-tailed severity models' },
+    ],
+    pdf: (x, p) => {
+      const a = p[0], th = p[1];
+      if (x <= 0) return 0;
+      return a * Math.pow(th, a) / Math.pow(x + th, a + 1);
+    },
+    discrete: false, xmax: 18,
+  },
+  {
+    id: 'normal', name: 'Normal', family: 'agg', exam: 'CT3 / CS1',
+    desc: 'The fundamental bell-curve distribution. Central to CLT approximations for aggregate claims, hypothesis testing, and as the limiting distribution of many others.',
+    params: [
+      { name: 'μ', label: 'μ (mean)', min: -4, max: 6, step: 0.5, def: 0   },
+      { name: 'σ', label: 'σ (sd)',   min: 0.3, max: 4, step: 0.1, def: 1 },
+    ],
+    mean: 'μ', variance: 'σ²', mgf: 'exp(μt + σ²t²/2)',
+    related: [
+      { id: 'lognormal', rel: 'log(X) ~ Normal → X ~ Lognormal' },
+      { id: 'poisson',   rel: 'Poisson(λ) → Normal for large λ' },
+      { id: 'binomial',  rel: 'Binomial → Normal for large n' },
+      { id: 'chi-sq',    rel: 'Chi-squared is sum of squared Normals' },
+    ],
+    pdf: (x, p) => {
+      const mu = p[0], sig = p[1];
+      const z = (x - mu) / sig;
+      return Math.exp(-z * z / 2) / (sig * Math.sqrt(2 * Math.PI));
+    },
+    discrete: false, xmax: null,
+  },
+  {
+    id: 'chi-sq', name: 'Chi-squared', family: 'agg', exam: 'CT3 / CS1',
+    desc: 'Sum of k squared independent standard Normal r.v.s. Essential for goodness-of-fit testing, confidence intervals for variance, and actuarial model validation.',
+    params: [{ name: 'k', label: 'k (df)', min: 1, max: 20, step: 1, def: 5 }],
+    mean: 'k', variance: '2k', mgf: '(1 − 2t)^(−k/2)  for t < ½',
+    related: [
+      { id: 'gamma',  rel: 'Chi-sq(k) = Gamma(k/2, ½)' },
+      { id: 'normal', rel: 'Approx. Normal for large k (CLT)' },
+    ],
+    pdf: (x, p) => {
+      const k = p[0];
+      if (x <= 0) return 0;
+      function lgamma(z) {
+        const g = 7;
+        const c = [0.99999999999980993,676.5203681218851,-1259.1392167224028,
+          771.32342877765313,-176.61502916214059,12.507343278686905,
+          -0.13857109526572012,9.9843695780195716e-6,1.5056327351493116e-7];
+        if (z < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * z)) - lgamma(1 - z);
+        z -= 1; let x = c[0];
+        for (let i = 1; i < g + 2; i++) x += c[i] / (z + i);
+        const t = z + g + 0.5;
+        return 0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t + Math.log(x);
+      }
+      const a = k / 2, b = 0.5;
+      return Math.exp((a - 1) * Math.log(x) - b * x + a * Math.log(b) - lgamma(a));
+    },
+    discrete: false, xmax: 40,
+  },
+  {
+    id: 'gompertz', name: 'Gompertz', family: 'surv', exam: 'CM1 / CT5',
+    desc: 'Classic actuarial mortality law proposed by Benjamin Gompertz in 1825. The force of mortality increases exponentially with age — an excellent fit for adult human mortality.',
+    params: [
+      { name: 'B', label: 'B (scale)',  min: 0.0001, max: 0.005,  step: 0.0001, def: 0.0003 },
+      { name: 'c', label: 'c (base)',   min: 1.05,   max: 1.2,    step: 0.005,  def: 1.1    },
+    ],
+    mean: 'Numerical', variance: 'Numerical', mgf: 'Complex form',
+    related: [
+      { id: 'weibull',  rel: 'Both survival models with flexible hazard' },
+      { id: 'makeham',  rel: 'Makeham = Gompertz + constant background hazard' },
+    ],
+    pdf: (x, p) => {
+      const B = p[0], c = p[1];
+      if (x < 0) return 0;
+      const mu = B * Math.pow(c, x);
+      return mu * Math.exp(-B * (Math.pow(c, x) - 1) / Math.log(c));
+    },
+    discrete: false, xmax: 110,
+  },
+  {
+    id: 'makeham', name: 'Makeham', family: 'surv', exam: 'CM1 / CT5',
+    desc: 'Extends the Gompertz law by adding a constant (accident) hazard term A. Provides a more realistic fit to observed human mortality tables across all adult ages.',
+    params: [
+      { name: 'A', label: 'A (accident)', min: 0.001, max: 0.02,  step: 0.001,  def: 0.005  },
+      { name: 'B', label: 'B (scale)',    min: 0.0001, max: 0.003, step: 0.0001, def: 0.0003 },
+      { name: 'c', label: 'c (base)',     min: 1.05,   max: 1.15,  step: 0.005,  def: 1.1    },
+    ],
+    mean: 'Numerical', variance: 'Numerical', mgf: 'Complex form',
+    related: [
+      { id: 'gompertz', rel: 'Remove A → Gompertz law' },
+    ],
+    pdf: (x, p) => {
+      const A = p[0], B = p[1], c = p[2];
+      if (x < 0) return 0;
+      const mu = A + B * Math.pow(c, x);
+      return mu * Math.exp(-A * x - B * (Math.pow(c, x) - 1) / Math.log(c));
+    },
+    discrete: false, xmax: 110,
+  },
+];
+
+/* ─────────────────────────────────────────────
+   GRAPH EDGES
+───────────────────────────────────────────── */
+const GRAPH_EDGES = [
+  ['poisson',     'neg-binom',   'Compound Poisson → NB'],
+  ['poisson',     'normal',      'CLT approx (large λ)'],
+  ['poisson',     'exponential', 'Interarrival times'],
+  ['binomial',    'poisson',     'Limit (n→∞, p→0)'],
+  ['binomial',    'normal',      'CLT approx (large n)'],
+  ['geometric',   'neg-binom',   'Special case r=1'],
+  ['neg-binom',   'gamma',       'Poisson-Gamma mixture'],
+  ['exponential', 'gamma',       'Sum of Exponentials'],
+  ['exponential', 'geometric',   'Discrete analogue'],
+  ['exponential', 'weibull',     'Special case k=1'],
+  ['exponential', 'pareto',      'Gamma mixture of Exp'],
+  ['gamma',       'chi-sq',      'Chi-sq = Gamma(k/2, ½)'],
+  ['gamma',       'pareto',      'Mixing distribution'],
+  ['lognormal',   'normal',      'log(X) ~ Normal'],
+  ['lognormal',   'pareto',      'Both heavy-tailed'],
+  ['gompertz',    'makeham',     'Makeham = Gompertz + A'],
+  ['gompertz',    'weibull',     'Both survival models'],
+  ['chi-sq',      'normal',      'Large k → Normal'],
+];
+
+/* ─────────────────────────────────────────────
+   STATE
+───────────────────────────────────────────── */
+let activeFilter    = 'all';
+let selectedDist    = null;
+let chartInstance   = null;
+let graphInitialised = false;
+
+/* ─────────────────────────────────────────────
+   TAB SWITCHING
+───────────────────────────────────────────── */
+function switchTab(tab) {
+  const tabNames = ['library', 'detail', 'graph'];
+  document.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('active', tabNames[i] === tab));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('panel-' + tab).classList.add('active');
+  if (tab === 'graph' && !graphInitialised) { drawGraph(); graphInitialised = true; }
+}
+
+/* ─────────────────────────────────────────────
+   LIBRARY
+───────────────────────────────────────────── */
+function setFilter(f, btn) {
+  activeFilter = f;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderGrid(document.getElementById('search-input').value);
+}
+
+function filterDists(q) { renderGrid(q); }
+
+function renderGrid(q = '') {
+  const familyLabels = { freq: 'Frequency', sev: 'Severity / Loss', surv: 'Survival', agg: 'Aggregate' };
+  const matches = DISTS.filter(d => {
+    const famOk = activeFilter === 'all' || d.family === activeFilter;
+    const searchOk = !q || d.name.toLowerCase().includes(q.toLowerCase()) || d.desc.toLowerCase().includes(q.toLowerCase());
+    return famOk && searchOk;
+  });
+  document.getElementById('dist-grid').innerHTML = matches.map(d => `
+    <div class="dist-card ${selectedDist && selectedDist.id === d.id ? 'selected' : ''}" onclick="selectDist('${d.id}')">
+      <div class="name">${d.name}</div>
+      <div class="family">${familyLabels[d.family]}</div>
+      <div class="tags"><span class="tag ${d.family}">${d.exam}</span></div>
+    </div>`).join('');
+}
+
+/* ─────────────────────────────────────────────
+   SELECT & DETAIL
+───────────────────────────────────────────── */
+function selectDist(id) {
+  selectedDist = DISTS.find(d => d.id === id);
+  renderGrid(document.getElementById('search-input').value);
+  renderDetail();
+  switchTab('detail');
+}
+
+const familyColors = { freq: '#378ADD', sev: '#1D9E75', surv: '#BA7517', agg: '#7F77DD' };
+const familyBgLight = { freq:'#E6F1FB', sev:'#E1F5EE', surv:'#FAEEDA', agg:'#EEEDFE' };
+const familyBgDark  = { freq:'#0C447C', sev:'#085041', surv:'#633806', agg:'#3C3489' };
+const familyTextLight = { freq:'#0C447C', sev:'#085041', surv:'#633806', agg:'#3C3489' };
+const familyTextDark  = { freq:'#B5D4F4', sev:'#9FE1CB', surv:'#FAC775', agg:'#CECBF6' };
+const familyLabels = { freq: 'Frequency', sev: 'Severity / Loss', surv: 'Survival', agg: 'Aggregate' };
+
+function renderDetail() {
+  if (!selectedDist) return;
+  const d = selectedDist;
+  const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const badgeBg   = dark ? familyBgDark[d.family]   : familyBgLight[d.family];
+  const badgeText = dark ? familyTextDark[d.family]  : familyTextLight[d.family];
+
+  const paramSliders = d.params.map((p, i) => `
+    <div class="slider-row">
+      <span class="slider-label">${p.label}</span>
+      <input type="range" min="${p.min}" max="${p.max}" step="${p.step}" value="${p.def}"
+             id="sl-${i}" oninput="updateChart()">
+      <span class="slider-val" id="sv-${i}">${p.def}</span>
+    </div>`).join('');
+
+  const relatedChips = d.related.map(r => {
+    const target = DISTS.find(x => x.id === r.id);
+    return target ? `<button class="related-chip" onclick="selectDist('${r.id}')" title="${r.rel}">${target.name} →</button>` : '';
+  }).join('');
+
+  document.getElementById('detail-content').innerHTML = `
+    <div class="detail-layout">
+      <div class="detail-info">
+        <div class="detail-name">${d.name}</div>
+        <span class="detail-family-badge" style="background:${badgeBg};color:${badgeText}">${familyLabels[d.family]}</span>
+        <div class="detail-desc">${d.desc}</div>
+        <div class="props">
+          <div class="prop-row"><span class="prop-label">Mean</span><span class="prop-val">${d.mean}</span></div>
+          <div class="prop-row"><span class="prop-label">Variance</span><span class="prop-val">${d.variance}</span></div>
+          <div class="prop-row"><span class="prop-label">MGF</span><span class="prop-val">${d.mgf}</span></div>
+          <div class="prop-row"><span class="prop-label">Exam</span><span class="prop-val">${d.exam}</span></div>
+        </div>
+        <div class="sliders">${paramSliders}</div>
+        <div class="related-section">
+          <div class="related-title">Related distributions</div>
+          <div class="related-chips">${relatedChips}</div>
+        </div>
+      </div>
+      <div>
+        <div class="chart-wrap"><canvas id="dist-chart"></canvas></div>
+        <div class="chart-label">${d.discrete ? 'PMF — P(X = x)' : 'PDF — f(x)'} &middot; adjust sliders to explore</div>
+      </div>
+    </div>`;
+
+  updateChart();
+}
+
+function getParamValues() {
+  if (!selectedDist) return [];
+  return selectedDist.params.map((_, i) => {
+    const el = document.getElementById(`sl-${i}`);
+    return el ? parseFloat(el.value) : selectedDist.params[i].def;
+  });
+}
+
+function updateChart() {
+  const d = selectedDist; if (!d) return;
+  const pv = getParamValues();
+  d.params.forEach((_, i) => {
+    const sv = document.getElementById(`sv-${i}`);
+    if (sv) sv.textContent = pv[i];
+  });
+
+  const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const col  = familyColors[d.family] || '#378ADD';
+  const gridColor = dark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
+  const tickColor = dark ? '#9c9a92' : '#6b6a63';
+
+  let labels = [], data = [];
+
+  if (d.discrete) {
+    const xm = d.xmax || 30;
+    for (let x = 0; x <= xm; x++) {
+      const y = d.pdf(x, pv);
+      if (y > 1e-7 || x < 6) { labels.push(x); data.push(+y.toFixed(5)); }
+    }
+  } else {
+    let xmin = 0, xmax = d.xmax || 15;
+    if (d.id === 'normal') { xmin = pv[0] - 4.5 * (pv[1] || 1); xmax = pv[0] + 4.5 * (pv[1] || 1); }
+    const steps = 150;
+    for (let i = 0; i <= steps; i++) {
+      const x = xmin + i * (xmax - xmin) / steps;
+      labels.push(+x.toFixed(2));
+      data.push(+d.pdf(x, pv).toFixed(6));
+    }
+  }
+
+  if (chartInstance) chartInstance.destroy();
+  const ctx = document.getElementById('dist-chart');
+  if (!ctx) return;
+  chartInstance = new Chart(ctx, {
+    type: d.discrete ? 'bar' : 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: d.discrete ? 'P(X=x)' : 'f(x)',
+        data,
+        backgroundColor: d.discrete ? col + 'bb' : col + '20',
+        borderColor: col,
+        borderWidth: d.discrete ? 0 : 2,
+        fill: !d.discrete,
+        pointRadius: 0,
+        tension: 0.35,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: {
+          ticks: { maxTicksLimit: 8, font: { size: 10 }, color: tickColor },
+          grid:  { color: gridColor },
+        },
+        y: {
+          ticks: { maxTicksLimit: 5, font: { size: 10 }, color: tickColor },
+          grid:  { color: gridColor },
+        },
+      },
+    },
+  });
+}
+
+/* ─────────────────────────────────────────────
+   RELATIONSHIP GRAPH
+───────────────────────────────────────────── */
+function drawGraph() {
+  const canvas = document.getElementById('graph-canvas');
+  if (!canvas) return;
+  const W = canvas.parentElement.clientWidth || 700;
+  const H = 480;
+  canvas.width  = W;
+  canvas.height = H;
+
+  // Normalised initial positions (relative to 700×480 baseline)
+  const initPos = {
+    'poisson':     [0.21, 0.10], 'binomial':  [0.45, 0.07], 'neg-binom':  [0.70, 0.13],
+    'geometric':   [0.88, 0.28], 'exponential':[0.20, 0.35], 'gamma':      [0.46, 0.28],
+    'lognormal':   [0.70, 0.40], 'weibull':    [0.87, 0.52], 'pareto':     [0.63, 0.58],
+    'normal':      [0.25, 0.58], 'chi-sq':     [0.12, 0.74], 'gompertz':   [0.80, 0.78],
+    'makeham':     [0.96, 0.88],
+  };
+
+  const positions = {};
+  Object.entries(initPos).forEach(([id, [rx, ry]]) => {
+    positions[id] = { x: Math.round(rx * W), y: Math.round(ry * H) };
+  });
+
+  // Clamp
+  const PAD = 55;
+  Object.values(positions).forEach(p => {
+    p.x = Math.max(PAD, Math.min(W - PAD, p.x));
+    p.y = Math.max(PAD, Math.min(H - PAD, p.y));
+  });
+
+  const ctx = canvas.getContext('2d');
+  let dragging = null, offX = 0, offY = 0;
+
+  function draw() {
+    const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const bgCanvas    = dark ? '#1c1b18' : '#fafaf8';
+    const edgeColor   = dark ? 'rgba(180,178,169,0.18)' : 'rgba(80,78,70,0.18)';
+    const nodeBg      = dark ? '#2c2b28' : '#ffffff';
+    const labelColor  = dark ? '#e8e6df' : '#1a1a18';
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = bgCanvas;
+    ctx.fillRect(0, 0, W, H);
+
+    // Draw edges with subtle label on hover area
+    GRAPH_EDGES.forEach(([a, b]) => {
+      const pa = positions[a], pb = positions[b];
+      if (!pa || !pb) return;
+      ctx.beginPath();
+      ctx.moveTo(pa.x, pa.y);
+      ctx.lineTo(pb.x, pb.y);
+      ctx.strokeStyle = edgeColor;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    });
+
+    // Draw nodes
+    DISTS.forEach(d => {
+      const p = positions[d.id];
+      if (!p) return;
+      const col = familyColors[d.family] || '#888';
+      const R = 26;
+
+      // Shadow ring
+      ctx.beginPath(); ctx.arc(p.x, p.y, R + 1, 0, 2 * Math.PI);
+      ctx.fillStyle = col + '22'; ctx.fill();
+
+      // Node circle
+      ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, 2 * Math.PI);
+      ctx.fillStyle = nodeBg; ctx.fill();
+      ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.stroke();
+
+      // Label
+      ctx.fillStyle = labelColor;
+      const words = d.name.split(' ');
+      if (words.length > 1) {
+        ctx.font = `500 10px var(--font-sans, system-ui, sans-serif)`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(words[0], p.x, p.y - 6);
+        ctx.fillText(words.slice(1).join(' '), p.x, p.y + 7);
+      } else {
+        ctx.font = `500 11px var(--font-sans, system-ui, sans-serif)`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(d.name, p.x, p.y);
+      }
+    });
+  }
+
+  draw();
+
+  // Listen for dark mode changes
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+
+  function getNodeAt(mx, my) {
+    return DISTS.find(d => {
+      const p = positions[d.id]; if (!p) return false;
+      const dx = mx - p.x, dy = my - p.y;
+      return Math.sqrt(dx * dx + dy * dy) < 28;
+    });
+  }
+
+  canvas.addEventListener('mousedown', e => {
+    const r = canvas.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const n = getNodeAt(mx, my);
+    if (n) { dragging = n; offX = mx - positions[n.id].x; offY = my - positions[n.id].y; }
+  });
+
+  canvas.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    const r = canvas.getBoundingClientRect();
+    positions[dragging.id].x = Math.max(PAD, Math.min(W - PAD, e.clientX - r.left - offX));
+    positions[dragging.id].y = Math.max(PAD, Math.min(H - PAD, e.clientY - r.top  - offY));
+    draw();
+  });
+
+  let clickStart = null;
+  canvas.addEventListener('mousedown', e => {
+    const r = canvas.getBoundingClientRect();
+    clickStart = { x: e.clientX - r.left, y: e.clientY - r.top };
+  });
+
+  canvas.addEventListener('mouseup', e => {
+    const r = canvas.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    if (clickStart && Math.abs(mx - clickStart.x) < 4 && Math.abs(my - clickStart.y) < 4) {
+      const n = getNodeAt(mx, my);
+      if (n) selectDist(n.id);
+    }
+    dragging = null; clickStart = null;
+  });
+
+  // Touch support
+  canvas.addEventListener('touchstart', e => {
+    e.preventDefault();
+    const t = e.touches[0], r = canvas.getBoundingClientRect();
+    const mx = t.clientX - r.left, my = t.clientY - r.top;
+    const n = getNodeAt(mx, my);
+    if (n) { dragging = n; offX = mx - positions[n.id].x; offY = my - positions[n.id].y; }
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    if (!dragging) return;
+    const t = e.touches[0], r = canvas.getBoundingClientRect();
+    positions[dragging.id].x = Math.max(PAD, Math.min(W - PAD, t.clientX - r.left - offX));
+    positions[dragging.id].y = Math.max(PAD, Math.min(H - PAD, t.clientY - r.top  - offY));
+    draw();
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', () => { dragging = null; });
+}
+
+/* ─────────────────────────────────────────────
+   INIT
+───────────────────────────────────────────── */
+renderGrid();
+</script>
+</body>
+</html>
